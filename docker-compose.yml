@@ -1,0 +1,95 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: swifteats-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: swifteats_root
+      MYSQL_DATABASE: swifteats
+      MYSQL_USER: swifteats
+      MYSQL_PASSWORD: swifteats_pwd
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uswifteats", "-pswifteats_pwd"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: swifteats-redis
+    ports:
+      - "6380:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: swifteats-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: swifteats
+      RABBITMQ_DEFAULT_PASS: swifteats
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  swifteats-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: swifteats-api
+    ports:
+      - "8001:8001"
+    environment:
+      - APP_ENV=prod
+      - DATABASE_URL=mysql+pymysql://swifteats:swifteats_pwd@mysql:3306/swifteats
+      - REDIS_URL=redis://redis:6379/0
+      - RABBITMQ_URL=amqp://swifteats:swifteats@rabbitmq:5672/
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  swifteats-ui:
+    build:
+      context: .
+      dockerfile: ui/Dockerfile
+    container_name: swifteats-ui
+    ports:
+      - "8502:8502"
+    environment:
+      - API_BASE_URL=http://swifteats-api:8001
+    depends_on:
+      - swifteats-api
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:
+  rabbitmq_data:

@@ -1,0 +1,32 @@
+# Local environment & secrets (never commit real API keys)
+.env
+.env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+uv.lock
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE
+.idea/
+.vscode/
+
+# Local SQLite / data
+*.db
+*.db-wal
+*.db-shm
+
+# Generated evaluation artifacts (not published)
+evals/EVALUATION_REPORT.md
