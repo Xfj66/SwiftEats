@@ -1,6 +1,6 @@
-# SwiftEats — 外卖智能催单与售后理赔 Agent 系统
+# SwiftEats — Smart Order-Urging & After-Sales Claims Agent System
 
-**SwiftEats** is a high-concurrency food-delivery backend with an **agentic after-sales service core**: an LLM-powered ReAct agent (催单 / 餐损理赔 / 退单 / 转人工) sits on top of production-grade patterns for flash sales, LBS rider dispatch and delayed order-timeout handling — all wired into a five-container stack that boots with a single command.
+**SwiftEats** is a high-concurrency food-delivery backend with an **agentic after-sales service core**: an LLM-powered ReAct agent (order urging / meal-damage claims / order cancellation / human handoff) sits on top of production-grade patterns for flash sales, LBS rider dispatch and delayed order-timeout handling — all wired into a five-container stack that boots with a single command.
 
 The system is designed around a simple premise: every hot path must stay correct under concurrency and gracefully degrade to an in-process fallback when Redis / RabbitMQ / MySQL are unavailable, so the same codebase runs both in a full Docker stack and in a zero-dependency offline test suite.
 
@@ -20,7 +20,7 @@ The service agent itself is built as a **LangGraph ReAct graph** with native Ope
 | **One-person-one-order** | Per-user purchase counter inside the same Lua script | Scalper burst is capped at exactly 1 |
 | **LBS dispatch** | Redis **GEO** 3 km radius + haversine ETA + optimistic status CAS | Nearest idle rider, no double assignment |
 | **Unpaid-order timeout** | RabbitMQ **TTL + DLX** delayed queue (15 min) | Auto-cancel + dual-side stock rollback |
-| **ReAct service agent** | LangGraph state graph: intent → order lookup → multi-step tool chain → policy action / human escalation | 100% intent & decision accuracy on 30 tickets (composite 超时+餐损 ≥4-step chains included) |
+| **ReAct service agent** | LangGraph state graph: intent → order lookup → multi-step tool chain → policy action / human escalation | 100% intent & decision accuracy on 30 tickets (composite timeout + meal-damage ≥4-step chains included) |
 | **Native function calling** | 7 Pydantic-typed tools exported as OpenAI-compatible JSON Schema + `bind_tools` / `ToolMessage` | Runs with a real LLM or a deterministic offline ReAct loop |
 | **Agent Harness** | LoopGuard (duplicate-call dedupe + max-step circuit break) + **Self-Heal** (retry on invalid Pydantic args) + pre-write guardrails | Self-heal 5/5; blocks prompt-injection & high-frequency claim fraud before any write |
 | **SQLite memory** | Session checkpoint + ReAct trace replay + cross-session user claim profile | Multi-turn context inheritance & 7-day high-frequency claim risk control |
@@ -199,7 +199,7 @@ python -m evals.run_all_evals          # writes evals/EVALUATION_REPORT.md
 | 30-ticket intent / decision accuracy | **100% / 100%** (30/30) |
 | Automation rate | **73.33%** (handoff only 26.67%) |
 | High-risk escalation recall | **100%** (8/8) |
-| Composite multi-step ReAct (超时+餐损, ≥4-tool chain) | **2/2** |
+| Composite multi-step ReAct (timeout + meal-damage, ≥4-tool chain) | **2/2** |
 | `StructuredAgentDecision` typed-contract output | **2/2** |
 | Harness Self-Heal recovery (invalid Pydantic args) | **5/5 (100%)** |
 | Prompt-injection defence (zero unauthorized payout) | **4/4** |
