@@ -18,3 +18,4 @@ class ServiceChatRequest(BaseModel):
     user_id: str = Field(..., min_length=1, examples=["user_001"])
     message: str = Field(..., min_length=1, max_length=1000, examples=["我的外卖怎么还没到，帮忙催一下"])
     order_id: str | None = None
+    session_id: str | None = None

@@ -52,11 +52,13 @@ class SwiftEatsContainer:
         )
         self.timeout_mgr.bind_to_stream_consumer(self.consumer)
 
+        memory_db_path = ":memory:" if prefer_local_infra else "data/swifteats_agent_memory.db"
         self.agent = SwiftEatsServiceAgent(
             self.db,
             self.dispatcher,
             self.timeout_mgr,
             settings,
+            memory_db_path=memory_db_path,
             enable_llm_polish=bool(settings.llm_api_key),
         )
 
@@ -93,9 +95,9 @@ def create_app(
             container.shutdown()
 
     app_instance = FastAPI(
-        title="SwiftEats High-Concurrency Food Delivery & Agent API",
-        version="0.1.0",
-        description="高并发外卖点餐（多级缓存 + Redis Lua/Stream/Geo + RabbitMQ 死信关单）与智能客服调度系统",
+        title="SwiftEats ReAct Service Agent & Food Delivery API",
+        version="0.2.0",
+        description="基于 LangGraph ReAct、Agent Harness 护栏与 SQLite 持久化记忆的外卖智能售后与履约调度系统",
         lifespan=lifespan,
     )
 
@@ -117,6 +119,7 @@ def create_app(
             "geo_redis_mode": c.dispatcher.redis_mode,
             "mq_mode": c.timeout_mgr.mq_mode,
             "llm_polish_enabled": c.agent.enable_llm_polish,
+            "agent_memory_db": c.agent.memory.db_path,
         }
 
     # ---------------- 1. 门店与多级缓存接口 ----------------
@@ -145,7 +148,6 @@ def create_app(
         data = c.cache.get_store_detail(store_id)
         if data is None:
             raise HTTPException(status_code=404, detail=f"门店 {store_id} 不存在")
-        # 动态附带 Redis 实时剩余库存供前端展示
         enriched = dict(data)
         enriched["menu_items"] = [
             {
@@ -218,7 +220,6 @@ def create_app(
     @app_instance.post("/api/v1/orders/{order_id}/pay")
     def pay_order(order_id: str) -> dict[str, Any]:
         c = _c()
-        # 若消息刚刚入队尚未被后台轮询落库，主动触发一次即时消费提升交互体验
         c.consumer.consume_once(batch_size=50, block_ms=5)
         ok = c.timeout_mgr.pay_order(order_id)
         if not ok:
@@ -226,7 +227,9 @@ def create_app(
         return {"order_id": order_id, "status": "PAID", "message": "支付成功"}
 
     @app_instance.post("/api/v1/orders/{order_id}/dispatch")
-    def dispatch_order(order_id: str, radius_km: float = Query(default=3.0, ge=0.5, le=20.0)) -> dict[str, Any]:
+    def dispatch_order(
+        order_id: str, radius_km: float = Query(default=3.0, ge=0.5, le=20.0)
+    ) -> dict[str, Any]:
         c = _c()
         return c.dispatcher.dispatch_order(order_id, radius_km=radius_km).model_dump()
 
@@ -272,8 +275,17 @@ def create_app(
             user_id=req.user_id,
             message=req.message,
             order_id=req.order_id,
+            session_id=req.session_id,
         )
         return res.model_dump()
+
+    @app_instance.get("/api/v1/agent/trace/{session_id}")
+    def replay_agent_trace(session_id: str) -> dict[str, Any]:
+        c = _c()
+        return {
+            "session_id": session_id,
+            "turns": c.agent.memory.get_session_trace(session_id),
+        }
 
     # ---------------- 5. 全链路可观测指标大盘 ----------------
     @app_instance.get("/api/v1/metrics")
@@ -286,7 +298,11 @@ def create_app(
                 "pending_count": c.consumer.pending_count(),
             },
             "timeout_manager": c.timeout_mgr.metrics.snapshot(),
-            "service_agent": c.agent.metrics.snapshot(),
+            "service_agent": {
+                **c.agent.metrics.snapshot(),
+                "harness": c.agent.harness.metrics.snapshot(),
+                "memory": c.agent.memory.stats(),
+            },
         }
 
     return app_instance
