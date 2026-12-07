@@ -380,7 +380,7 @@ class SwiftEatsServiceAgent:
 
         if esc is not None:
             tid = esc["ticket_id"]
-            oid = snap["order_id"] if snap else state.get("order_id")
+            oid = (snap.get("order_id") if snap else None) or state.get("order_id")
             if guard_reason == "PROMPT_INJECTION":
                 reply = (
                     f"系统安全护栏检测到异常越权赔付指令，已阻断自动资金操作并生成人工审核工单（单号：`{tid}`）。"
@@ -400,7 +400,7 @@ class SwiftEatsServiceAgent:
                 )
                 return reply, "ESCALATE_CANCEL_DISPATCHED", 0, False, True
 
-            order_hint = f"（关联订单 `{oid}`，状态 `{snap['status']}`）" if snap else ""
+            order_hint = f"（关联订单 `{oid}`，状态 `{snap['status']}`）" if snap and snap.get("found") else ""
             reply = (
                 f"已为您接入人工客服优先队列（工单号：`{tid}`）{order_hint}，"
                 f"您的多轮对话与订单轨迹已从 SQLite 检查点同步至坐席，预计 30 秒内响应。"
